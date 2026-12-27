@@ -41,6 +41,7 @@ run_program() {
         moves=0
         while IFS="$(printf '\t')" read -r name line <&3; do
             echo "${name}:${line}" >> "${work_dir}/received"
+            case "${name}" in @*) continue ;; esac
             case "${name}" in
                 can_move)
                     if [ "${moves}" -lt 2 ]; then printf 'ok\ttrue\n' >&4; else printf 'ok\tfalse\n' >&4; fi
@@ -71,7 +72,7 @@ check() {
     fi
 }
 
-calls_to_the_turn="program_started:0 can_move:5 move:6 can_move:7 move:6 can_move:7 turn_left:12 "
+calls_to_the_turn="$(printf '@launched:tests.results_per_test\tprograms.stdout') program_started:0 can_move:5 move:6 can_move:7 move:6 can_move:7 turn_left:12 "
 
 echo "maze: one build, then three runs of it"
 build_program maze
