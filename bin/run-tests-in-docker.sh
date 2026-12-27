@@ -29,3 +29,15 @@ docker run \
     --workdir /opt/test-runner \
     --entrypoint /opt/test-runner/bin/run-tests.sh \
     exercism/futhark-test-runner
+
+# Test the scripts that build and run a program
+docker run \
+    --rm \
+    --network none \
+    --read-only \
+    --mount type=bind,src="${PWD}/program-tests",dst=/opt/test-runner/program-tests,readonly \
+    --volume "${PWD}/bin/run-program-tests.sh:/opt/test-runner/bin/run-program-tests.sh" \
+    --tmpfs /tmp:exec \
+    --workdir /opt/test-runner \
+    --entrypoint /opt/test-runner/bin/run-program-tests.sh \
+    exercism/futhark-test-runner

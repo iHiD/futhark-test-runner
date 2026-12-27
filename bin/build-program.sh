@@ -1,0 +1,65 @@
+#!/usr/bin/env sh
+
+# Synopsis:
+# Build the program in a folder once, so bin/run-program.sh can run it any number of times.
+
+# Arguments:
+# $1: path to the folder that holds the program, with main.fut as its Futhark file
+#     and its host as one or more C files
+
+# Output:
+# The compilers' errors and warnings on the error output, and the exit code of the one that failed.
+# The built program is left in the folder, as build/program.
+
+# Example:
+# ./bin/build-program.sh path/to/program/folder/
+
+if [ -z "$1" ]; then
+    echo "usage: ./bin/build-program.sh path/to/program/folder/" >&2
+    exit 1
+fi
+
+program_dir=$(realpath "${1%/}") || exit 1
+build_dir="${program_dir}/build"
+cd "${program_dir}" || exit 1
+
+# Symlink in the external packages, as bin/run.sh does
+ln -sfn "/opt/test-runner/lib" "${program_dir}/lib"
+
+# Check the code as it was written, so every error and warning shows the student's own text.
+futhark check main.fut >&2 || exit $?
+
+# The rest works on a copy, because the two optional scripts below change what they are given.
+if [ -d "${build_dir}" ]; then
+    rm -r "${build_dir}"
+fi
+mkdir "${build_dir}" || exit 1
+cp ./*.fut ./*.c "${build_dir}/" || exit 1
+ln -sfn "/opt/test-runner/lib" "${build_dir}/lib"
+
+# Futhark gives a function no way to learn the line it was called from.
+# A library that needs the line can put preprocess.sh in the folder.
+# It gets the path of the copy of the code and changes the copy.
+if [ -f preprocess.sh ]; then
+    sh preprocess.sh "${build_dir}" >&2 || exit 1
+fi
+
+# A Futhark program is a set of entry points for a host to call, so it is compiled as a C library.
+# The check above has printed the warnings, so this prints something only if it fails.
+cd "${build_dir}" || exit 1
+output=$(futhark c --library main.fut 2>&1)
+exit_code=$?
+if [ ${exit_code} -ne 0 ]; then
+    printf '%s\n' "${output}" >&2
+    exit ${exit_code}
+fi
+
+# Futhark has no way to call C.
+# A library that needs to can put host.sh in the folder.
+# It gets the path of the C that Futhark generated and changes it.
+if [ -f "${program_dir}/host.sh" ]; then
+    sh "${program_dir}/host.sh" "${build_dir}/main.c" >&2 || exit 1
+fi
+
+# The folder's C files are the host. One of them has the C main, and calls the entry points.
+exec gcc -O1 -w -o program ./*.c -lm
