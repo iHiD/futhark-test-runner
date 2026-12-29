@@ -20,9 +20,10 @@ if [ -z "$1" ]; then
 fi
 
 if [ -n "${INTEROP_CALLS:-}" ]; then
-    printf '@launched\ttests.results_per_test\tprograms.stdout\n' > "${INTEROP_CALLS}"
+    printf '@launched\ttests.results_per_test\tprograms.stdout\tprograms.structured_errors\n' > "${INTEROP_CALLS}"
 fi
 
+runner_dir=$(dirname "$(realpath "$0")")/..
 program_dir=$(realpath "${1%/}") || exit 1
 build_dir="${program_dir}/build"
 cd "${program_dir}" || exit 1
@@ -31,7 +32,21 @@ cd "${program_dir}" || exit 1
 ln -sfn "/opt/test-runner/lib" "${program_dir}/lib"
 
 # Check the code as it was written, so every error and warning shows the student's own text.
-futhark check main.fut >&2 || exit $?
+# An error is also sent on the calls pipe, as a syntax error if `futhark fmt` can't parse the code,
+# and as a compile error if it can.
+checked=$(futhark check main.fut 2>&1)
+exit_code=$?
+if [ -n "${checked}" ]; then
+    printf '%s\n' "${checked}" >&2
+fi
+if [ ${exit_code} -ne 0 ]; then
+    if [ -n "${INTEROP_CALLS:-}" ]; then
+        kind=compile
+        futhark fmt < main.fut > /dev/null 2>&1 || kind=syntax
+        printf '%s\n' "${checked}" | awk -v kind="${kind}" -f "${runner_dir}/program/send-error.awk" >> "${INTEROP_CALLS}"
+    fi
+    exit ${exit_code}
+fi
 
 # The rest works on a copy, because the two optional scripts below change what they are given.
 if [ -d "${build_dir}" ]; then
