@@ -54,6 +54,8 @@ if [ -d "${build_dir}" ]; then
 fi
 mkdir "${build_dir}" || exit 1
 cp ./*.fut ./*.c "${build_dir}/" || exit 1
+# The run reads the number of the student's lines, to leave out frames in the lines that the build adds.
+awk 'END { print NR }' main.fut > "${build_dir}/lines"
 ln -sfn "/opt/test-runner/lib" "${build_dir}/lib"
 
 # Futhark gives a function no way to learn the line it was called from.

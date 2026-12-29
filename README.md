@@ -90,6 +90,7 @@ Both scripts also send each error on the calls pipe, through `program/send-error
 - If the program stops with a runtime error, such as an index out of bounds, the run sends `@error_raised` of the kind `runtime` after the program has stopped.
   Its line is that of the innermost frame in `main.fut`, and one `@error_frame_added` follows for each frame in `main.fut`, innermost first.
   Futhark's frames have no function names, and their columns are those of the build's copy of the code, so neither is sent.
+  The build adds an entry point after the last line of `main.fut`, and frames there are left out.
 
 `bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 

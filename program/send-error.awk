@@ -1,11 +1,12 @@
 # Turns an error that Futhark printed into @error_raised and @error_frame_added events.
 #
-# Usage: awk -v kind=<syntax, compile or runtime> -f send-error.awk <the error output>
+# Usage: awk -v kind=<syntax, compile or runtime> [-v lines=<the number of the student's lines>] -f send-error.awk <the error output>
 #
 # Futhark prints a compile error as "Error at main.fut:5:10-17:" and the message.
 # The interpreter prints a runtime error as "Error at", the frames, then the message,
 # and a compiled program prints "Error: <message>", "Backtrace:", then the frames.
 # A frame is "-> #0  main.fut:2:3-8", innermost first. Warnings before the error are left out.
+# The build adds an entry point after the student's last line, so a frame after that line is left out.
 # If the output has no error, the script prints nothing.
 
 function escape(s) {
@@ -66,7 +67,7 @@ finished { next }
 /^(-> )? *#[0-9]+ +[^ ]+:[0-9]+:/ {
   frame = $0
   sub(/^(-> )? *#[0-9]+ +/, "", frame)
-  if (read_place(frame) && place["file"] ~ /(^|\/)main\.fut$/) {
+  if (read_place(frame) && place["file"] ~ /(^|\/)main\.fut$/ && (lines == "" || place["line"] <= lines + 0)) {
     frames++
     frame_line[frames] = place["line"]
     if (error_line == "") error_line = place["line"]

@@ -42,7 +42,7 @@ errors=$(mktemp) || exit 1
 exit_code=$?
 cat "${errors}" >&2
 if [ ${exit_code} -ne 0 ] && [ -n "${INTEROP_CALLS:-}" ]; then
-    awk -v kind=runtime -f "${runner_dir}/program/send-error.awk" "${errors}" >&9
+    awk -v kind=runtime -v lines="$(cat build/lines)" -f "${runner_dir}/program/send-error.awk" "${errors}" >&9
 fi
 rm "${errors}"
 exit ${exit_code}
