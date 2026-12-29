@@ -20,11 +20,13 @@ if [ -z "$1" ]; then
     exit 1
 fi
 
+runner_dir=$(dirname "$(realpath "$0")")/..
+
 # The program inherits this open end of the calls pipe, so a caller that reads
 # the pipe until it closes also reads the program's calls.
 if [ -n "${INTEROP_CALLS:-}" ]; then
     exec 9> "${INTEROP_CALLS}"
-    printf '@launched\ttests.results_per_test\tprograms.stdout\n' >&9
+    printf '@launched\ttests.results_per_test\tprograms.stdout\tprograms.structured_errors\n' >&9
 fi
 
 cd "$1" || exit 1
@@ -34,4 +36,13 @@ if [ ! -x build/program ]; then
     exit 1
 fi
 
-exec ./build/program
+# A runtime error is also sent on the calls pipe, after the program has stopped.
+errors=$(mktemp) || exit 1
+./build/program 2> "${errors}"
+exit_code=$?
+cat "${errors}" >&2
+if [ ${exit_code} -ne 0 ] && [ -n "${INTEROP_CALLS:-}" ]; then
+    awk -v kind=runtime -v lines="$(cat build/lines)" -f "${runner_dir}/program/send-error.awk" "${errors}" >&9
+fi
+rm "${errors}"
+exit ${exit_code}
