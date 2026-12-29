@@ -76,12 +76,25 @@ A library can put two scripts in the folder, and the build runs each one if it i
 - Futhark has no way to call C.
   The build runs `sh host.sh <path to the generated main.c>` before it compiles the C, and the script can change that file.
 
+A library can also put `interpret.sh` in the folder, and then the build traces the program's lines:
+
+- The program runs in Futhark's interpreter, because Futhark's compiler may drop, merge and move the lines it traces.
+  The interpreter can't call C, so the build runs `sh interpret.sh <path to the build folder>` after `preprocess.sh`, and the script changes the copy of the code to suit the interpreter.
+- `program/trace-lines.awk` adds a trace to the start of each line of the copy of `main.fut`, and traces each value that a `let` names, the parameters of each function and the variables of each loop.
+  Every line stays where it was.
+- The build compiles `program/relay.c` to `build/relay`.
+  The relay runs the program with `futhark run`, reads its traces, and sends `@line_started` and `@variable_changed` with the calls.
+  It writes each reply to a named pipe that the library reads with `io.loadbytes`.
+  It leaves out the world and anything traced before `main` starts, and after 10,000 lines it sends `@lines_stopped`.
+- If the traced copy doesn't compile, the build compiles the program without line tracing, as below.
+
 `bin/run-program.sh <program-dir>` runs the built program once, from that folder.
 The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named pipes before it starts the script.
 The program inherits them, and its host uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test` and `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+`bin/run-program.sh` leaves out `programs.executed_lines` if the build compiled the program without line tracing.
 
 `bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 

@@ -9,7 +9,7 @@
 
 # Output:
 # The compilers' errors and warnings on the error output, and the exit code of the one that failed.
-# The built program is left in the folder, as build/program.
+# The built program is left in the folder's build folder.
 
 # Example:
 # ./bin/build-program.sh path/to/program/folder/
@@ -20,9 +20,10 @@ if [ -z "$1" ]; then
 fi
 
 if [ -n "${INTEROP_CALLS:-}" ]; then
-    printf '@launched\ttests.results_per_test\tprograms.stdout\n' > "${INTEROP_CALLS}"
+    printf '@launched\ttests.results_per_test\tprograms.stdout\tprograms.executed_lines\n' > "${INTEROP_CALLS}"
 fi
 
+runner_dir=$(dirname "$(realpath "$0")")/..
 program_dir=$(realpath "${1%/}") || exit 1
 build_dir="${program_dir}/build"
 cd "${program_dir}" || exit 1
@@ -33,19 +34,39 @@ ln -sfn "/opt/test-runner/lib" "${program_dir}/lib"
 # Check the code as it was written, so every error and warning shows the student's own text.
 futhark check main.fut >&2 || exit $?
 
-# The rest works on a copy, because the two optional scripts below change what they are given.
-if [ -d "${build_dir}" ]; then
-    rm -r "${build_dir}"
-fi
-mkdir "${build_dir}" || exit 1
-cp ./*.fut ./*.c "${build_dir}/" || exit 1
-ln -sfn "/opt/test-runner/lib" "${build_dir}/lib"
+# The rest works on a copy, because the scripts below change what they are given.
+copy_code() {
+    if [ -d "${build_dir}" ]; then
+        rm -r "${build_dir}"
+    fi
+    mkdir "${build_dir}" || exit 1
+    cp ./*.fut ./*.c "${build_dir}/" || exit 1
+    ln -sfn "/opt/test-runner/lib" "${build_dir}/lib"
 
-# Futhark gives a function no way to learn the line it was called from.
-# A library that needs the line can put preprocess.sh in the folder.
-# It gets the path of the copy of the code and changes the copy.
-if [ -f preprocess.sh ]; then
-    sh preprocess.sh "${build_dir}" >&2 || exit 1
+    # Futhark gives a function no way to learn the line it was called from.
+    # A library that needs the line can put preprocess.sh in the folder.
+    # It gets the path of the copy of the code and changes the copy.
+    if [ -f preprocess.sh ]; then
+        sh preprocess.sh "${build_dir}" >&2 || exit 1
+    fi
+}
+copy_code
+
+# To trace lines, the program runs in Futhark's interpreter, because the compiler
+# may drop, merge and move the lines it traces.
+# A library that can run there puts interpret.sh in the folder, and the script changes the copy to suit it.
+# Then the build adds a trace to the start of each line, and builds the relay that reads the traces.
+# If the traced copy doesn't compile, the program is compiled without line tracing.
+if [ -f interpret.sh ]; then
+    lines=$(awk 'END { print NR }' main.fut)
+    if sh interpret.sh "${build_dir}" >&2 &&
+        awk -v lines="${lines}" -f "${runner_dir}/program/trace-lines.awk" "${build_dir}/main.fut" > "${build_dir}/main.traced" &&
+        mv "${build_dir}/main.traced" "${build_dir}/main.fut" &&
+        futhark check -w "${build_dir}/main.fut" > /dev/null 2>&1 &&
+        gcc -O2 -w -o "${build_dir}/relay" "${runner_dir}/program/relay.c"; then
+        exit 0
+    fi
+    copy_code
 fi
 
 # A Futhark program is a set of entry points for a host to call, so it is compiled as a C library.
