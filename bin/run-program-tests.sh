@@ -15,10 +15,17 @@ exit_code=0
 work_dir=$(mktemp -d)
 
 # Copies a program's folder to a place the build can write to, and builds it.
+# A folder that imports the maze without its own copy of the library uses the one in program-tests/maze.
+# The build's events go to a file in place of the calls pipe.
 # $1: program
 build_program() {
     cp -r "program-tests/$1" "${work_dir}/$1"
-    bin/build-program.sh "${work_dir}/$1" > "${work_dir}/build-output" 2>&1
+    if [ ! -f "program-tests/$1/maze.fut" ] && grep -q '^import "maze"' "program-tests/$1/main.fut"; then
+        for file in program-tests/maze/*; do
+            [ "$(basename "${file}")" = main.fut ] || cp "${file}" "${work_dir}/$1/"
+        done
+    fi
+    INTEROP_CALLS="${work_dir}/build-calls" bin/build-program.sh "${work_dir}/$1" > "${work_dir}/build-output" 2>&1
     build_exit_code=$?
 }
 
@@ -75,7 +82,7 @@ check() {
 # Each line sends @line_started before it runs, and the loop sends the value of free at the start of each turn.
 # The world is never sent as a variable.
 free_is_true="$(printf '@variable_changed:5\tfree\ttrue')"
-calls_to_the_turn="$(printf '@launched:tests.results_per_test\tprograms.stdout\tprograms.executed_lines') program_started:0 @line_started:11 @line_started:4 @line_started:5 can_move:5 ${free_is_true} @line_started:6 move:6 @line_started:7 can_move:7 ${free_is_true} @line_started:6 move:6 @line_started:7 can_move:7 @line_started:8 @line_started:12 turn_left:12 "
+calls_to_the_turn="$(printf '@launched:tests.results_per_test\tprograms.stdout\tprograms.structured_errors\tprograms.executed_lines') program_started:0 @line_started:11 @line_started:4 @line_started:5 can_move:5 ${free_is_true} @line_started:6 move:6 @line_started:7 can_move:7 ${free_is_true} @line_started:6 move:6 @line_started:7 can_move:7 @line_started:8 @line_started:12 turn_left:12 "
 
 echo "maze: one build, then three runs of it"
 build_program maze
@@ -119,10 +126,24 @@ if ! grep -q '^Error at main.fut:5:' "${work_dir}/build-output"; then
     exit_code=1
 fi
 
+# The type error is sent as a compile error, with its place in main.fut, and a frame-less message.
+expected_error="$(printf '@error_raised\tcompile\t5\t\tCannot apply "double" to ""three"" (invalid type).\\nExpected: i64\\nActual:   []u8\tfile\tmain.fut\tstart_column\t10\tend_line\t5\tend_column\t17\traw\t')"
+check "does-not-compile: build event" "$(grep '^@error_raised' "${work_dir}/build-calls" | cut -c1-${#expected_error})" "${expected_error}"
+
 echo "does-not-compile: a run of a program that was never built"
 run_program does-not-compile 'ok'
 check "does-not-compile: run exit code" "${program_exit_code}" 1
 check "does-not-compile: calls" "${received}" ""
+
+echo "runtime-error: an index out of bounds is sent with the frames in main.fut"
+build_program runtime-error
+check "runtime-error: build exit code" "${build_exit_code}" 0
+run_program runtime-error 'ok'
+check "runtime-error: exit code" "${program_exit_code}" 1
+check "runtime-error: error events" "$(grep -o '@error_raised:runtime	4		Index \[5\] out of bounds for array of shape \[2\]\.	file	main\.fut' "${work_dir}/received")" "$(printf '@error_raised:runtime\t4\t\tIndex [5] out of bounds for array of shape [2].\tfile\tmain.fut')"
+# The compiler inlines pick, so the backtrace may or may not have the frame on line 8.
+check "runtime-error: innermost frame" "$(grep '^@error_frame_added' "${work_dir}/received" | head -1)" "$(printf '@error_frame_added:4\tmain.fut')"
+check "runtime-error: output" "$(grep -c '^Index \[5\] out of bounds for array of shape \[2\]\.$' "${work_dir}/output")" 1
 
 if [ ${exit_code} -eq 0 ]; then
     echo "run-program tests passed"

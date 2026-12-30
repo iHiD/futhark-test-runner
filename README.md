@@ -97,8 +97,17 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its host uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout`, `programs.structured_errors` and `programs.executed_lines`, separated by tabs.
 `bin/run-program.sh` leaves out `programs.executed_lines` if the build compiled the program without line tracing.
+
+Both scripts also send each error on the calls pipe, through `program/send-error.awk`:
+
+- If `futhark check` finds an error, the build sends `@error_raised` with its line, columns, message and the text Futhark printed.
+  The kind is `syntax` if `futhark fmt` can't parse the code, and `compile` if it can.
+- If the program stops with a runtime error, such as an index out of bounds, the run sends `@error_raised` of the kind `runtime` after the program has stopped.
+  Its line is that of the innermost frame in `main.fut`, and one `@error_frame_added` follows for each frame in `main.fut`, innermost first.
+  Futhark's frames have no function names, and their columns are those of the build's copy of the code, so neither is sent.
+  The build adds an entry point after the last line of `main.fut`, and frames there are left out.
 
 `bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 

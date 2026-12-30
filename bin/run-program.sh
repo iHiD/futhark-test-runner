@@ -21,11 +21,12 @@ if [ -z "$1" ]; then
     exit 1
 fi
 
+runner_dir=$(dirname "$(realpath "$0")")/..
 cd "$1" || exit 1
 
 # bin/build-program.sh leaves the relay if the program runs in Futhark's interpreter with its lines traced,
 # and the compiled program if it doesn't.
-features='tests.results_per_test\tprograms.stdout'
+features='tests.results_per_test\tprograms.stdout\tprograms.structured_errors'
 if [ -x build/relay ]; then
     features="${features}\tprograms.executed_lines"
 elif [ ! -x build/program ]; then
@@ -40,7 +41,17 @@ if [ -n "${INTEROP_CALLS:-}" ]; then
     printf "@launched\t${features}\n" >&9
 fi
 
+# A runtime error is also sent on the calls pipe, after the program has stopped.
+errors=$(mktemp) || exit 1
 if [ -x build/relay ]; then
-    exec ./build/relay "$(command -v futhark)" "${PWD}/build/main.fut"
+    ./build/relay "$(command -v futhark)" "${PWD}/build/main.fut" 2> "${errors}"
+else
+    ./build/program 2> "${errors}"
 fi
-exec ./build/program
+exit_code=$?
+cat "${errors}" >&2
+if [ ${exit_code} -ne 0 ] && [ -n "${INTEROP_CALLS:-}" ]; then
+    awk -v kind=runtime -v lines="$(cat build/lines)" -f "${runner_dir}/program/send-error.awk" "${errors}" >&9
+fi
+rm "${errors}"
+exit ${exit_code}
