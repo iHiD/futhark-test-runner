@@ -4,3 +4,4 @@
 /tests/**/lib
 /tests/**/*.actual
 /tests/**/*.expected
+/program/relay

@@ -23,5 +23,6 @@ COPY --from=builder /usr/local/bin/futhark /usr/local/bin/futhark
 WORKDIR /opt/test-runner
 COPY --from=builder /opt/futhark-packages/lib lib
 COPY . .
+RUN gcc -O2 -w -o program/relay program/relay.c
 
 ENTRYPOINT ["/opt/test-runner/bin/run.sh"]

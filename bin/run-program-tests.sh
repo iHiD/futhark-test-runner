@@ -72,17 +72,24 @@ check() {
     fi
 }
 
-calls_to_the_turn="$(printf '@launched:tests.results_per_test\tprograms.stdout') program_started:0 can_move:5 move:6 can_move:7 move:6 can_move:7 turn_left:12 "
+# Each line sends @line_started before it runs, and the loop sends the value of free at the start of each turn.
+# The world is never sent as a variable.
+free_is_true="$(printf '@variable_changed:5\tfree\ttrue')"
+calls_to_the_turn="$(printf '@launched:tests.results_per_test\tprograms.stdout\tprograms.executed_lines') program_started:0 @line_started:11 @line_started:4 @line_started:5 can_move:5 ${free_is_true} @line_started:6 move:6 @line_started:7 can_move:7 ${free_is_true} @line_started:6 move:6 @line_started:7 can_move:7 @line_started:8 @line_started:12 turn_left:12 "
 
 echo "maze: one build, then three runs of it"
 build_program maze
 check "maze: build exit code" "${build_exit_code}" 0
 check "maze: build output" "$(cat "${work_dir}/build-output")" ""
-# The runs below would fail if they needed the code, because only the built program is left.
-rm "${work_dir}"/maze/*.fut "${work_dir}"/maze/*.c "${work_dir}"/maze/build/*.fut "${work_dir}"/maze/build/*.c
+# The runs below would fail if they needed the folder's code, because only the build folder is left.
+# The program runs in Futhark's interpreter, which reads the traced copy of the code in the build folder.
+rm "${work_dir}"/maze/*.fut "${work_dir}"/maze/*.c "${work_dir}"/maze/build/*.c
+check "maze: build leaves the relay" "$(ls "${work_dir}/maze/build/relay")" "${work_dir}/maze/build/relay"
+# The runs below go to the relay's server, which runs the program in Futhark's REPL.
+check "maze: build starts the server" "$(ls "${work_dir}/maze/build/server.sock")" "${work_dir}/maze/build/server.sock"
 
 run_program maze 'ok'
-check "maze, ok: calls" "${received}" "${calls_to_the_turn}turn_right:13 "
+check "maze, ok: calls" "${received}" "${calls_to_the_turn}@line_started:13 turn_right:13 "
 check "maze, ok: output" "${output}" ""
 check "maze, ok: exit code" "${program_exit_code}" 0
 
@@ -95,6 +102,13 @@ run_program maze 'error\tYou walked into a wall'
 check "maze, error: calls" "${received}" "${calls_to_the_turn}"
 check "maze, error: output" "${output}" ""
 check "maze, error: exit code" "${program_exit_code}" 1
+
+echo "maze: a run with no server starts the interpreter itself"
+rm "${work_dir}/maze/build/server.sock"
+run_program maze 'ok'
+check "maze, no server: calls" "${received}" "${calls_to_the_turn}@line_started:13 turn_right:13 "
+check "maze, no server: output" "${output}" ""
+check "maze, no server: exit code" "${program_exit_code}" 0
 
 echo "does-not-compile: the build fails and names the line"
 build_program does-not-compile
