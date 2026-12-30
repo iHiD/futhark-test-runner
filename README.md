@@ -82,10 +82,14 @@ A library can also put `interpret.sh` in the folder, and then the build traces t
   The interpreter can't call C, so the build runs `sh interpret.sh <path to the build folder>` after `preprocess.sh`, and the script changes the copy of the code to suit the interpreter.
 - `program/trace-lines.awk` adds a trace to the start of each line of the copy of `main.fut`, and traces each value that a `let` names, the parameters of each function and the variables of each loop.
   Every line stays where it was.
-- The build compiles `program/relay.c` to `build/relay`.
-  The relay runs the program with `futhark run`, reads its traces, and sends `@line_started` and `@variable_changed` with the calls.
+- The Dockerfile compiles `program/relay.c` to `program/relay`, and the build copies it to `build/relay`.
+  The relay runs the program in Futhark's interpreter, reads its traces, and sends `@line_started` and `@variable_changed` with the calls.
   It writes each reply to a named pipe that the library reads with `io.loadbytes`.
   It leaves out the world and anything traced before `main` starts, and after 10,000 lines it sends `@lines_stopped`.
+- Starting the interpreter takes about 0.25 seconds, most of it spent checking Futhark's prelude.
+  So the build starts the relay as a server, which loads the program once in `futhark repl` and evaluates it again for each run.
+  The server listens on `build/server.sock`, and each run hands it the engine's pipes and its own error output, and gets back the exit code.
+  If the REPL prints anything as it loads the program other than warnings, such as a trace from a top-level value, the server stops, and each run starts `futhark run` itself.
 - If the traced copy doesn't compile, the build compiles the program without line tracing, as below.
 
 `bin/run-program.sh <program-dir>` runs the built program once, from that folder.

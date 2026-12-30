@@ -55,15 +55,20 @@ copy_code
 # To trace lines, the program runs in Futhark's interpreter, because the compiler
 # may drop, merge and move the lines it traces.
 # A library that can run there puts interpret.sh in the folder, and the script changes the copy to suit it.
-# Then the build adds a trace to the start of each line, and builds the relay that reads the traces.
+# Then the build adds a trace to the start of each line, and copies in the relay that reads the traces.
+# The Dockerfile compiles the relay, and a checkout without it compiles it here.
+# The relay's server reads and checks the traced copy once, in Futhark's REPL, and every run uses it.
+# If the server can't take the program, the copy is checked here, and each run starts the interpreter itself.
 # If the traced copy doesn't compile, the program is compiled without line tracing.
 if [ -f interpret.sh ]; then
     lines=$(awk 'END { print NR }' main.fut)
     if sh interpret.sh "${build_dir}" >&2 &&
         awk -v lines="${lines}" -f "${runner_dir}/program/trace-lines.awk" "${build_dir}/main.fut" > "${build_dir}/main.traced" &&
         mv "${build_dir}/main.traced" "${build_dir}/main.fut" &&
-        futhark check -w "${build_dir}/main.fut" > /dev/null 2>&1 &&
-        gcc -O2 -w -o "${build_dir}/relay" "${runner_dir}/program/relay.c"; then
+        { cp "${runner_dir}/program/relay" "${build_dir}/relay" 2> /dev/null ||
+            gcc -O2 -w -o "${build_dir}/relay" "${runner_dir}/program/relay.c"; } &&
+        { "${build_dir}/relay" --serve "$(command -v futhark)" "${build_dir}/main.fut" ||
+            futhark check -w "${build_dir}/main.fut" > /dev/null 2>&1; }; then
         exit 0
     fi
     copy_code

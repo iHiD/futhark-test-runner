@@ -85,6 +85,8 @@ check "maze: build output" "$(cat "${work_dir}/build-output")" ""
 # The program runs in Futhark's interpreter, which reads the traced copy of the code in the build folder.
 rm "${work_dir}"/maze/*.fut "${work_dir}"/maze/*.c "${work_dir}"/maze/build/*.c
 check "maze: build leaves the relay" "$(ls "${work_dir}/maze/build/relay")" "${work_dir}/maze/build/relay"
+# The runs below go to the relay's server, which runs the program in Futhark's REPL.
+check "maze: build starts the server" "$(ls "${work_dir}/maze/build/server.sock")" "${work_dir}/maze/build/server.sock"
 
 run_program maze 'ok'
 check "maze, ok: calls" "${received}" "${calls_to_the_turn}@line_started:13 turn_right:13 "
@@ -100,6 +102,13 @@ run_program maze 'error\tYou walked into a wall'
 check "maze, error: calls" "${received}" "${calls_to_the_turn}"
 check "maze, error: output" "${output}" ""
 check "maze, error: exit code" "${program_exit_code}" 1
+
+echo "maze: a run with no server starts the interpreter itself"
+rm "${work_dir}/maze/build/server.sock"
+run_program maze 'ok'
+check "maze, no server: calls" "${received}" "${calls_to_the_turn}@line_started:13 turn_right:13 "
+check "maze, no server: output" "${output}" ""
+check "maze, no server: exit code" "${program_exit_code}" 0
 
 echo "does-not-compile: the build fails and names the line"
 build_program does-not-compile
